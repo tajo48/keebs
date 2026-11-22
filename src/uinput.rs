@@ -712,12 +712,11 @@ impl Gamepad {
                 s.rpad_y as i32,
             )
         } else {
-            (
-                s.lstick_x as i32,
-                s.lstick_y as i32,
-                s.rstick_x as i32,
-                s.rstick_y as i32,
-            )
+            // Real sticks only: pads read exactly 0 when untouched, sticks
+            // drift a few hundred counts around their rest center.
+            let (lx, ly) = stick_deadzone(s.lstick_x as i32, s.lstick_y as i32);
+            let (rx, ry) = stick_deadzone(s.rstick_x as i32, s.rstick_y as i32);
+            (lx, ly, rx, ry)
         };
         let state = [
             bit(buttons::A),
@@ -797,8 +796,51 @@ impl Gamepad {
     }
 }
 
+/// Gentle radial deadzone for the virtual pad's sticks (~6% of full
+/// throw). Radial, not per-axis, so diagonals don't snap to the cardinal
+/// directions; the live range is rescaled to start at 0, so there is no
+/// jump at the edge of the zone and full deflection still reaches 32767.
+const PAD_STICK_DEADZONE: f32 = 2000.0;
+const PAD_STICK_MAX: f32 = 32767.0;
+
+fn stick_deadzone(x: i32, y: i32) -> (i32, i32) {
+    let (fx, fy) = (x as f32, y as f32);
+    let mag = fx.hypot(fy);
+    if mag <= PAD_STICK_DEADZONE {
+        return (0, 0);
+    }
+    let scaled = ((mag - PAD_STICK_DEADZONE) / (PAD_STICK_MAX - PAD_STICK_DEADZONE))
+        .min(1.0)
+        * PAD_STICK_MAX;
+    let k = scaled / mag;
+    let clamp = |v: f32| (v.round() as i32).clamp(-32768, 32767);
+    (clamp(fx * k), clamp(fy * k))
+}
+
 impl Drop for Gamepad {
     fn drop(&mut self) {
         self.release_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stick_deadzone;
+
+    #[test]
+    fn stick_deadzone_gentle_radial() {
+        // Rest drift is swallowed.
+        assert_eq!(stick_deadzone(0, 0), (0, 0));
+        assert_eq!(stick_deadzone(1200, -1200), (0, 0));
+        // Just past the edge: small output, no jump.
+        let (x, _) = stick_deadzone(2100, 0);
+        assert!(x > 0 && x < 300, "{x}");
+        // Full throw still reaches the extremes.
+        assert_eq!(stick_deadzone(32767, 0), (32767, 0));
+        assert_eq!(stick_deadzone(0, -32768).1, -32767);
+        // Direction is preserved on diagonals.
+        let (x, y) = stick_deadzone(20000, 20000);
+        assert_eq!(x, y);
+        assert!(x > 0);
     }
 }
