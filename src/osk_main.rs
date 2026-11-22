@@ -288,7 +288,10 @@ pub fn run(stop: Arc<StopFlag>) {
             // Pad clicks -> find key -> dispatch (repeats only over
             // repeatable keys).
             for click in state.drain_click_queue() {
-                let (x, y) = state.frac_to_abs(click.frac);
+                // Layout is in backbuffer pixels (same space the pointer
+                // is drawn in via frac_to_px) — NOT logical points, which
+                // hit the wrong key on scaled outputs.
+                let (x, y) = state.frac_to_px(click.frac);
                 if let Some((r, c)) = vkb.find_key(x, y) {
                     if click.is_repeat && !vkb.is_repeatable(r, c) {
                         continue;
