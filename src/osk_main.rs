@@ -30,11 +30,26 @@ const INIT_RETRY_SLEEP: Duration = Duration::from_millis(100);
 const SLOW_TICK_MS: u64 = 250;
 
 pub fn run(stop: Arc<StopFlag>) {
-    // Pure Wayland: no driver forcing, no X11 hints. Whatever SDL3 picks
-    // natively (wayland by default under WAYLAND_DISPLAY) is what we run on;
-    // placement/stacking/focus policy belong to the compositor.
-
+    // Pure Wayland: placement/stacking/focus policy belong to the compositor.
+    //
+    // The Wayland video driver MUST be requested explicitly: SDL >= 3.4
+    // silently falls back to XWayland on compositors without fifo-v1 (niri
+    // 26.04: "This compositor lacks support for the fifo-v1 protocol;
+    // falling back to XWayland"). Under XWayland the window is sized in X11
+    // pixels, so on a scaled output (1.75) the 1029x295 OSK first maps at
+    // 1029x295 logical — niri anchors it bottom-center — then shrinks to
+    // 588x168 (pixels / scale) with its top-left pinned: smaller than on
+    // the 1x monitors AND floating mid-air. Native Wayland keeps a constant
+    // logical size and a native-resolution (HIGH_PIXEL_DENSITY) buffer.
+    // Normal-priority hint: an explicit SDL_VIDEO_DRIVER env still wins.
     let s = sdl();
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        unsafe {
+            let k = std::ffi::CString::new("SDL_VIDEO_DRIVER").unwrap();
+            let v = std::ffi::CString::new("wayland").unwrap();
+            (s.set_hint)(k.as_ptr(), v.as_ptr());
+        }
+    }
     // Stable Wayland identity BEFORE anything SDL touches the app id: the
     // xdg_toplevel app_id becomes "keebs.osk", so compositor window rules
     // (niri & co.) can match the OSK reliably instead of guessing the
