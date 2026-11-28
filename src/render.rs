@@ -183,6 +183,34 @@ fn output_name(s: &sdl3::Sdl, window: sdl3::SdlWindow) -> Option<String> {
     }
 }
 
+/// Shrink (never grow) a logical window size so it fits the display it is
+/// on: at most 98% of the usable width and 45% of the usable height,
+/// aspect kept. The constant-logical-size policy assumes outputs of at
+/// least ~1050 logical px; the Steam Deck (1280x800 panel) under niri's
+/// auto-scale is narrower than the 1029-pt OSK, which then ran off both
+/// screen edges. disp == 0 (window not mapped yet) -> primary display.
+fn fit_to_display(s: &sdl3::Sdl, mut disp: u32, lw: i32, lh: i32) -> (i32, i32) {
+    unsafe {
+        if disp == 0 {
+            disp = (s.get_primary_display)();
+        }
+        let mut r = sdl3::SDL_Rect::default();
+        if disp == 0 || !(s.get_display_usable_bounds)(disp, &mut r) || r.w <= 0 || r.h <= 0 {
+            return (lw, lh);
+        }
+        let max_w = r.w as f32 * 0.98;
+        let max_h = r.h as f32 * 0.45;
+        let k = (max_w / lw as f32).min(max_h / lh as f32).min(1.0);
+        if k >= 1.0 {
+            return (lw, lh);
+        }
+        (
+            ((lw as f32) * k).floor().max(1.0) as i32,
+            ((lh as f32) * k).floor().max(1.0) as i32,
+        )
+    }
+}
+
 /// KEEBS_OSK_MONITOR_MULT: either a plain factor ("1.3") applied on every
 /// monitor, or per-output entries keyed by the compositor output name
 /// ("DP-1=1.3,HDMI-1=1.0", separators = comma/semicolon/space). Entries
@@ -300,8 +328,12 @@ impl Screen {
             // biases the size per output on top ("DP-2=1.2").
             let out_name = output_name(s, window);
             let mult = mult_for_output(&out_name);
-            let lw = ((w as f32) * mult).round() as i32;
-            let lh = ((h as f32) * mult).round() as i32;
+            let (lw, lh) = fit_to_display(
+                s,
+                (s.get_display_for_window)(window),
+                ((w as f32) * mult).round() as i32,
+                ((h as f32) * mult).round() as i32,
+            );
             if (lw, lh) != (w, h) && !(s.set_window_size)(window, lw, lh) {
                 eprintln!("osk: SDL_SetWindowSize failed: {}", s.get_error_string());
             }
@@ -524,10 +556,16 @@ impl Screen {
                 self.display_id = disp;
                 let out = output_name(s, self.window);
                 let mult = mult_for_output(&out);
-                if mult != self.mult {
+                let (nlw, nlh) = fit_to_display(
+                    s,
+                    disp,
+                    ((self.base_w) * mult).round() as i32,
+                    ((self.base_h) * mult).round() as i32,
+                );
+                if (nlw, nlh) != (self.lw, self.lh) {
                     self.mult = mult;
-                    self.lw = ((self.base_w) * mult).round() as i32;
-                    self.lh = ((self.base_h) * mult).round() as i32;
+                    self.lw = nlw;
+                    self.lh = nlh;
                     (s.set_window_size)(self.window, self.lw, self.lh);
                     state
                         .width
