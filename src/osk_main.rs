@@ -61,6 +61,10 @@ pub fn run(stop: Arc<StopFlag>) {
         let _ = (s.set_app_metadata)(name.as_ptr(), version.as_ptr(), id.as_ptr());
     }
     let state = Arc::new(OskState::new());
+    // Debug/testing: open the OSK right away, no controller needed.
+    if std::env::var_os("KEEBS_OSK_SHOW_AT_START").is_some() {
+        state.show();
+    }
     // Window scale (KEEBS_OSK_SCALE, 0.5..=1.5, default 0.8 = "smaller");
     // fonts and layout scale with the window (render.rs font_scale).
     let scale = std::env::var("KEEBS_OSK_SCALE")

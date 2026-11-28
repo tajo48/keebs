@@ -29,7 +29,7 @@
             # hidapi (vendored C, hidraw backend) links libudev;
             # makeWrapper provides wrapProgram for the LD_LIBRARY_PATH wrapper.
             nativeBuildInputs = [ pkgs.pkg-config pkgs.makeWrapper ];
-            buildInputs = [ pkgs.udev ];
+            buildInputs = [ pkgs.udev pkgs.wayland ];
 
             doCheck = false;
 

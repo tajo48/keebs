@@ -48,6 +48,9 @@ fn osk_alpha() -> u8 {
 
 pub struct Screen {
     pub window: sdl3::SdlWindow,
+    /// Overlay layer-shell role (see layer.rs); None = plain xdg toplevel
+    /// (compositor without layer-shell, X11, or KEEBS_OSK_LAYER=0).
+    layer: Option<crate::layer::Layer>,
     pub renderer: sdl3::SdlRenderer,
     font_main: sdl3::TtfFont,
     font_small: sdl3::TtfFont,
@@ -183,6 +186,21 @@ fn output_name(s: &sdl3::Sdl, window: sdl3::SdlWindow) -> Option<String> {
     }
 }
 
+/// SDL's wl_display when the Wayland video driver is active, else null.
+fn wayland_display(s: &sdl3::Sdl) -> *mut std::ffi::c_void {
+    unsafe {
+        let d = (s.get_current_video_driver)();
+        if d.is_null() || std::ffi::CStr::from_ptr(d).to_bytes() != b"wayland" {
+            return std::ptr::null_mut();
+        }
+        (s.get_pointer_property)(
+            (s.get_global_properties)(),
+            b"SDL.video.wayland.wl_display\0".as_ptr() as *const _,
+            std::ptr::null_mut(),
+        )
+    }
+}
+
 /// Shrink (never grow) a logical window size so it fits the display it is
 /// on: at most 98% of the usable width and 45% of the usable height,
 /// aspect kept. The constant-logical-size policy assumes outputs of at
@@ -285,7 +303,63 @@ impl Screen {
             // settling (same race as the uinput retries in osk_main/manager).
             let mut window = std::ptr::null_mut();
             let mut transparent = false;
+            // Preferred path: overlay layer surface (above Noctalia & co.).
+            // Size is final here: the layer-shell surface cannot be moved
+            // between outputs, so fit to the display the compositor will
+            // pick (the focused one == SDL's primary is the best guess;
+            // sync_backbuffer corrects it once SDL sees the real output).
+            let mut layer: Option<crate::layer::Layer> = None;
+            let wl_display = wayland_display(s);
+            if crate::layer::available(wl_display) {
+                let (fw, fh) = fit_to_display(
+                    s,
+                    0,
+                    ((w as f32) * mult_for_output(&None)).round() as i32,
+                    ((h as f32) * mult_for_output(&None)).round() as i32,
+                );
+                let props = (s.create_properties)();
+                let setb = |k: &[u8], v: bool| {
+                    (s.set_boolean_property)(props, k.as_ptr() as *const _, v);
+                };
+                setb(b"SDL.window.create.wayland.surface_role_custom\0", true);
+                setb(b"SDL.window.create.high_pixel_density\0", true);
+                setb(b"SDL.window.create.transparent\0", true);
+                setb(b"SDL.window.create.borderless\0", true);
+                setb(b"SDL.window.create.focusable\0", false);
+                (s.set_number_property)(props, b"SDL.window.create.width\0".as_ptr() as *const _, fw as i64);
+                (s.set_number_property)(props, b"SDL.window.create.height\0".as_ptr() as *const _, fh as i64);
+                let win = (s.create_window_with_properties)(props);
+                (s.destroy_properties)(props);
+                if win.is_null() {
+                    diag::log(&format!(
+                        "osk: custom-role window failed ({}); falling back to a toplevel",
+                        s.get_error_string()
+                    ));
+                } else {
+                    let wp = (s.get_window_properties)(win);
+                    let surf = (s.get_pointer_property)(
+                        wp,
+                        b"SDL.window.wayland.surface\0".as_ptr() as *const _,
+                        std::ptr::null_mut(),
+                    );
+                    match crate::layer::Layer::new(wl_display, surf, fw, fh) {
+                        Ok(l) => {
+                            diag::log("osk: overlay layer surface");
+                            layer = Some(l);
+                            window = win;
+                            transparent = true;
+                        }
+                        Err(e) => {
+                            diag::log(&format!("osk: layer-shell failed ({e}); toplevel fallback"));
+                            (s.destroy_window)(win);
+                        }
+                    }
+                }
+            }
             for attempt in 0..20 {
+                if !window.is_null() {
+                    break;
+                }
                 window = (s.create_window)(
                     title.as_ptr(),
                     w,
@@ -336,6 +410,9 @@ impl Screen {
             );
             if (lw, lh) != (w, h) && !(s.set_window_size)(window, lw, lh) {
                 eprintln!("osk: SDL_SetWindowSize failed: {}", s.get_error_string());
+            }
+            if let Some(l) = layer.as_mut() {
+                l.set_size(lw, lh);
             }
             // Backbuffer pixels: with HIGH_PIXEL_DENSITY the buffer matches
             // the output's native density (logical * output scale). Queried
@@ -410,6 +487,7 @@ impl Screen {
 
             Self {
                 window,
+                layer,
                 renderer,
                 font_main,
                 font_small,
@@ -567,6 +645,9 @@ impl Screen {
                     self.lw = nlw;
                     self.lh = nlh;
                     (s.set_window_size)(self.window, self.lw, self.lh);
+                    if let Some(l) = self.layer.as_mut() {
+                        l.set_size(self.lw, self.lh);
+                    }
                     state
                         .width
                         .store(self.lw as usize, std::sync::atomic::Ordering::SeqCst);
@@ -600,6 +681,9 @@ impl Screen {
 
     /// Clear to the background and paint every key.
     pub fn render(&mut self, state: &OskState, vkb: &mut VirtualKeyboard) {
+        if let Some(l) = self.layer.as_mut() {
+            l.dispatch();
+        }
         self.sync_backbuffer(state, vkb);
         let s = sdl();
         unsafe {
@@ -888,6 +972,8 @@ impl Drop for Screen {
         unsafe {
             let s = sdl();
             (s.destroy_renderer)(self.renderer);
+            // role object first: the wl_surface dies with the SDL window
+            self.layer = None;
             (s.destroy_window)(self.window);
         }
     }

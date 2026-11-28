@@ -2,6 +2,7 @@ pub mod classic;
 pub mod deck;
 pub mod diag;
 pub mod events;
+pub mod layer;
 pub mod lizardguard;
 pub mod manager;
 pub mod osk_main;

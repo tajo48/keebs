@@ -11,3 +11,6 @@ ctrlc = "3"
 hidapi = { version = "2.6", default-features = false, features = ["linux-static-hidraw"] }
 libc = "0.2"
 libloading = "0.9"
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }

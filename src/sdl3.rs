@@ -239,6 +239,11 @@ type FnBoolRGeom = unsafe extern "C" fn(
     c_int,
 ) -> bool;
 type FnProps = unsafe extern "C" fn(SdlWindow) -> SdlProps;
+type FnNewProps = unsafe extern "C" fn() -> SdlProps;
+type FnVoidProps = unsafe extern "C" fn(SdlProps);
+type FnSetBoolProp = unsafe extern "C" fn(SdlProps, *const c_char, bool) -> bool;
+type FnSetNumberProp = unsafe extern "C" fn(SdlProps, *const c_char, i64) -> bool;
+type FnWindowProps = unsafe extern "C" fn(SdlProps) -> SdlWindow;
 type FnPointerProp = unsafe extern "C" fn(SdlProps, *const c_char, *mut c_void) -> *mut c_void;
 type FnNumberProp = unsafe extern "C" fn(SdlProps, *const c_char, i64) -> i64;
 type FnTexture = unsafe extern "C" fn(SdlRenderer, *mut SDL_Surface) -> SdlTexture;
@@ -287,6 +292,13 @@ pub struct Sdl {
     pub render_line: FnBoolR4f,
     pub render_geometry: FnBoolRGeom,
     pub get_window_properties: FnProps,
+    pub get_global_properties: FnNewProps,
+    pub create_properties: FnNewProps,
+    pub destroy_properties: FnVoidProps,
+    pub set_boolean_property: FnSetBoolProp,
+    pub set_number_property: FnSetNumberProp,
+    pub create_window_with_properties: FnWindowProps,
+    pub get_current_video_driver: FnCharPtr,
     pub get_pointer_property: FnPointerProp,
     pub get_number_property: FnNumberProp,
     pub render_present: FnBoolR,
@@ -358,6 +370,13 @@ impl Sdl {
                 render_line: bind(&core, b"SDL_RenderLine\0"),
                 render_geometry: bind(&core, b"SDL_RenderGeometry\0"),
                 get_window_properties: bind(&core, b"SDL_GetWindowProperties\0"),
+                get_global_properties: bind(&core, b"SDL_GetGlobalProperties\0"),
+                create_properties: bind(&core, b"SDL_CreateProperties\0"),
+                destroy_properties: bind(&core, b"SDL_DestroyProperties\0"),
+                set_boolean_property: bind(&core, b"SDL_SetBooleanProperty\0"),
+                set_number_property: bind(&core, b"SDL_SetNumberProperty\0"),
+                create_window_with_properties: bind(&core, b"SDL_CreateWindowWithProperties\0"),
+                get_current_video_driver: bind(&core, b"SDL_GetCurrentVideoDriver\0"),
                 get_pointer_property: bind(&core, b"SDL_GetPointerProperty\0"),
                 get_number_property: bind(&core, b"SDL_GetNumberProperty\0"),
                 render_present: bind(&core, b"SDL_RenderPresent\0"),
