@@ -176,8 +176,8 @@ impl ControllerManager {
         // Face buttons whose action is unconditional ride EventMapper;
         // everything conditional/latching is handled in handle_input.
         evm.set_button_action(btn::Y, "KEY_SPACE");
-        // RB = second Space (hold = held Space, e.g. push-to-talk dictation).
-        evm.set_button_action(btn::RB, "KEY_SPACE");
+        // RB = Enter.
+        evm.set_button_action(btn::RB, "KEY_ENTER");
         Ok(Self {
             kb: Keyboard::new()?,
             mouse: Mouse::new()?,
